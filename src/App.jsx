@@ -1,4 +1,11 @@
-﻿import { useState } from "react";
+import { useState } from "react";
+import { GradingAssessmentDrawer } from "./components/GradingAssessmentDrawer";
+import { VaultList } from "./components/VaultList";
+import {
+  deleteVaultCard,
+  loadVaultCards,
+  upsertVaultCard,
+} from "./storage/vaultStorage";
 
 const PROXY_URL = "https://compsniper-proxy.zac-cards.workers.dev";
 
@@ -17,9 +24,12 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  async function handleSearch(e) {
-    e.preventDefault();
-    const trimmed = query.trim();
+  const [vaultCards, setVaultCards] = useState(() => loadVaultCards());
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [activeCard, setActiveCard] = useState(null);
+
+  async function runSearch(searchQuery) {
+    const trimmed = (searchQuery ?? query).trim();
     if (!trimmed) return;
 
     setLoading(true);
@@ -43,6 +53,60 @@ export default function App() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleSearch(e) {
+    e.preventDefault();
+    await runSearch(query);
+  }
+
+  function handleOpenNewCard() {
+    setActiveCard(null);
+    setDrawerOpen(true);
+  }
+
+  function handleOpenFromListing(item) {
+    setActiveCard({
+      title: item.title || "Untitled Card",
+      assessment: {
+        category: "TCG",
+        frontCentering: { horizontalMax: 55, verticalMax: 55 },
+        backCentering: { horizontalMax: 60, verticalMax: 60 },
+        scores: { centering: 10, corners: 10, edges: 10, surface: 10 },
+        defects: {
+          cornersNotes: "",
+          edgesNotes: "",
+          surfaceNotes: "",
+          defectTags: [],
+          dealbreakers: [],
+        },
+        photos: {
+          frontUrl: item.thumbnailUrl || undefined,
+          macroUrls: [],
+        },
+      },
+    });
+    setDrawerOpen(true);
+  }
+
+  function handleSaveCard(card) {
+    const next = upsertVaultCard(card);
+    setVaultCards(next);
+  }
+
+  function handleDeleteCard(id) {
+    const next = deleteVaultCard(id);
+    setVaultCards(next);
+  }
+
+  function handleImportCards(cards) {
+    setVaultCards(cards);
+  }
+
+  function handleRunCompsFromDrawer(nextQuery) {
+    setQuery(nextQuery);
+    setDrawerOpen(false);
+    runSearch(nextQuery);
   }
 
   const items = Array.isArray(data?.items) ? data.items : [];
@@ -69,6 +133,13 @@ export default function App() {
         />
         <button type="submit" disabled={loading} style={{ padding: "10px 18px", fontSize: 16, cursor: "pointer" }}>
           {loading ? "Searching..." : "Search"}
+        </button>
+        <button
+          type="button"
+          onClick={handleOpenNewCard}
+          style={{ padding: "10px 16px", fontSize: 16, cursor: "pointer" }}
+        >
+          Assess Raw Card
         </button>
       </form>
 
@@ -109,6 +180,7 @@ export default function App() {
               display: "grid",
               gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))",
               gap: 16,
+              marginBottom: 32,
             }}
           >
             {items.map((item) => (
@@ -121,6 +193,7 @@ export default function App() {
                   display: "flex",
                   flexDirection: "column",
                   background: "#fff",
+                  color: "#111827",
                 }}
               >
                 {item.thumbnailUrl && (
@@ -137,22 +210,41 @@ export default function App() {
                   <div style={{ fontSize: 12, color: "#6b7280" }}>
                     {item.condition || "Condition unknown"}
                   </div>
-                  {item.url && (
-                    <a
-                      href={item.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ marginTop: "auto", fontSize: 13, fontWeight: 600 }}
-                    >
-                      View on eBay
-                    </a>
-                  )}
+                  <div style={{ display: "flex", gap: 8, marginTop: "auto", flexWrap: "wrap" }}>
+                    <button type="button" onClick={() => handleOpenFromListing(item)}>
+                      Assess Card
+                    </button>
+                    {item.url && (
+                      <a href={item.url} target="_blank" rel="noreferrer">
+                        Listing
+                      </a>
+                    )}
+                  </div>
                 </div>
               </article>
             ))}
           </section>
         </>
       )}
+
+      <VaultList
+        cards={vaultCards}
+        onSelectCard={(card) => {
+          setActiveCard(card);
+          setDrawerOpen(true);
+        }}
+        onDeleteCard={handleDeleteCard}
+        onImportCards={handleImportCards}
+      />
+
+      <GradingAssessmentDrawer
+        key={activeCard?.id || activeCard?.title || (drawerOpen ? "new-card" : "closed")}
+        open={drawerOpen}
+        initialCard={activeCard}
+        onClose={() => setDrawerOpen(false)}
+        onSave={handleSaveCard}
+        onRunComps={handleRunCompsFromDrawer}
+      />
     </main>
   );
 }
